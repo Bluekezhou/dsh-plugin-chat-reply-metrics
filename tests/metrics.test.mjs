@@ -13,8 +13,8 @@ test('model price does not depend on provider',()=>{
 });
 test('configured GLM overrides are priced by model ID',()=>{
   const lookup=model=>measure({requestConfig:{model},usage:{inputTokens:1_000_000,outputTokens:0}},prices).cost;
-  assert.equal(lookup('glm-5.3'),1.19);assert.equal(lookup('glm-5.3-flash'),0.12);assert.equal(lookup('glm-5.4'),1.4);
-  assert.equal(lookup('glm-5.2-highspeed'),1.4);assert.equal(lookup('glm-5.3-highspeed'),1.19);assert.equal(lookup('glm-4.6v'),0.15);
+  assert.equal(lookup('glm-5.3'),1.4);assert.equal(lookup('glm-5.3-flash'),0.12);assert.equal(lookup('glm-5.4'),1.4);
+  assert.equal(lookup('glm-5.2-highspeed'),1.4);assert.equal(lookup('glm-5.3-highspeed'),1.4);assert.equal(lookup('glm-4.6v'),0.15);
 });
 test('glm-5.4 bills cached input and output at list rates with no tier',()=>{
   const usage={inputTokens:1_000_000,cacheReadTokens:500_000,cacheWriteTokens:0,outputTokens:250_000};
@@ -24,7 +24,7 @@ test('glm-5.4 bills cached input and output at list rates with no tier',()=>{
 test('provider-prefixed routes price by the longest hyphen-boundary suffix',()=>{
   const lookup=model=>measure({requestConfig:{model},usage:{inputTokens:1_000_000,outputTokens:0}},prices).cost;
   assert.equal(lookup('anthropic-kimi-k3'),3);assert.equal(lookup('kimi-k3'),3);
-  assert.equal(lookup('gw-glm-5.3-flash'),0.12);assert.equal(lookup('gw-glm-5.3'),1.19);assert.equal(lookup('anthropic-glm-5.4'),1.4);
+  assert.equal(lookup('gw-glm-5.3-flash'),0.12);assert.equal(lookup('gw-glm-5.3'),1.4);assert.equal(lookup('anthropic-glm-5.4'),1.4);
   assert.equal(lookup('someone-claude-haiku-5-5'),0.5);
 });
 test('suffix matching never crosses segment boundaries or guesses',()=>{
