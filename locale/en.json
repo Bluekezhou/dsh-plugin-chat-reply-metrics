@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DSH Chat reply metrics",
+    "title": "Chat reply metrics",
     "description": "Explore estimated costs for sessions and subagents by model, with optional daily reports via the bound Feishu bot."
   }
 }
