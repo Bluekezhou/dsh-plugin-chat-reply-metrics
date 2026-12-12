@@ -32,23 +32,34 @@ export function formatDaily(date, zone, {total, models, skippedSessions}) {
 
 // A persisted pending ID survives a crash between a successful POST and checkpointing.
 // Feishu's idempotency window is finite: delivery is not a distributed transaction.
-export function startDaily({query, open, send, time, zone, now=Date.now, warn=()=>{}, every=setInterval, cancel=clearInterval}) {
+export function startDaily({query, open, send, fingerprint, currentFingerprint, time, zone, now=Date.now, warn=()=>{}, every=setInterval, cancel=clearInterval}) {
   const due = dailyWindow(time,zone)
   let stopped = false, task, store, record, loaded = false, retryAt = 0
+  // Never infer consent from a currently bound recipient, even for legacy records.
+  let warned = false
+  function confirmed() {
+    const ok = typeof fingerprint === 'string' && /^[a-zA-Z0-9_-]{16}$/.test(fingerprint) && currentFingerprint() === fingerprint
+    if (!ok && !warned) warn('成本日报已暂停：请在飞书机器人中核对接收人，将绑定指纹填入日报配置 dailyFingerprint 并保存。')
+    warned = !ok
+    return ok
+  }
   async function run() {
     const date = due(now())
-    if (!date || now() < retryAt) return
+    if (!date || now() < retryAt || !confirmed()) return
     store ??= await open()
     if (!loaded) { record = (await store.loadAll()).global; loaded = true }
     if (stopped || record?.sent >= date) return
-    if (record?.pending !== date) {
-      const next = {sent:record?.sent ?? null, pending:date, uuid:randomUUID()}
+    // A re-confirmed recipient gets a new idempotency key; never transfer the
+    // previous recipient's pending operation, even on the same date.
+    if (record?.pending !== date || record.fingerprint !== fingerprint) {
+      const next = {sent:record?.sent ?? null, pending:date, fingerprint, uuid:randomUUID()}
       await store.setGlobal(next); record = next
     }
+    if (stopped || !confirmed()) return
     const summary = await query({date,timeZone:zone})
-    if (stopped || due(now()) !== date) return
-    await send(formatDaily(date,zone,summary),record.uuid)
-    const next = {sent:date}; await store.setGlobal(next); record = next
+    if (stopped || due(now()) !== date || !confirmed()) return
+    await send(formatDaily(date,zone,summary),record.uuid,{expectFingerprint:record.fingerprint})
+    const next = {sent:date,fingerprint}; await store.setGlobal(next); record = next
   }
   function tick() {
     if (!stopped && !task) task = run().catch(() => {
@@ -65,11 +76,12 @@ export function mountDaily(ctx, config, query) {
   if (config?.dailyEnabled !== true) return
   const time = config.dailyTime ?? '09:00', zone = config.dailyTimeZone ?? 'Asia/Shanghai'
   try { dailyWindow(time, zone) } catch { console.warn('[DSH metrics] 日报时间或时区无效；已停用日报。'); return }
-  ctx.inject(['storage','storage.backend.json','feishuOwnerMessenger'], sub => {
+  ctx.inject(['storage','storage.backend.json','feishuBot'], sub => {
     sub.effect(() => {
       const {stop} = startDaily({time,zone,query,
         open: () => sub.storage.backend.get('json').kv.open({name:'dsh-chat-metrics-daily',version:1,tables:[],hasGlobal:true}),
-        send: (text,uuid) => sub.feishuOwnerMessenger.sendOwnerText(text,uuid), warn: message => console.warn('[DSH metrics]',message)})
+        fingerprint:config.dailyFingerprint, currentFingerprint:() => sub.feishuBot.status()?.fingerprint,
+        send: (text,uuid,options) => sub.feishuBot.sendOwnerText(text,uuid,options), warn: message => console.warn('[DSH metrics]',message)})
       return stop
     })
   })

@@ -19,10 +19,11 @@ test('report distinguishes unknown costs, skipped sessions and bounds model deta
   assert.match(output,/其余 \d+ 个模型/); assert.ok(Buffer.byteLength(output) < 12000)
   assert.match(formatDaily('2026-01-01','UTC',{...summary,total:{...total,knownCalls:0,knownCostUsd:0}}),/已知小计 未知/)
 })
+const owner = 'aaaaaaaaaaaaaaaa', other = 'bbbbbbbbbbbbbbbb'
 function fixture() {
   let clock = Date.parse('2026-01-02T12:30:00Z'), record=null
   const sent=[], queried=[], warnings=[]
-  const config = {time:'09:00',zone:'UTC',now:()=>clock,every:()=>1,cancel:()=>{},warn:m=>warnings.push(m),
+  const config = {fingerprint:owner,currentFingerprint:()=>owner,time:'09:00',zone:'UTC',now:()=>clock,every:()=>1,cancel:()=>{},warn:m=>warnings.push(m),
     open:async()=>({loadAll:async()=>({global:record}),setGlobal:async r=>{record=r},close:async()=>{}}),
     query:async q=>{queried.push(q);return summary},send:async (s,k)=>sent.push([s,k])}
   return {sent,queried,warnings,config, advance:ms=>{clock+=ms},record:()=>record}
@@ -34,10 +35,52 @@ test('retries with persisted UUID; no duplicate after restart or concurrent tick
   const good=startDaily(f.config); await good.tick(); await good.tick(); await good.stop()
   const restarted=startDaily(f.config); await restarted.tick(); await restarted.stop()
   assert.equal(f.sent.length,2); assert.deepEqual(f.sent[0],f.sent[1]); assert.deepEqual(f.queried[0],{date:'2026-01-01',timeZone:'UTC'})
-  assert.deepEqual(f.record(),{sent:'2026-01-01'})
+  assert.deepEqual(f.record(),{sent:'2026-01-01',fingerprint:owner})
 })
 test('disable while the ledger is loading prevents sending', async()=>{
   const f=fixture(); let release,start; const started=new Promise(r=>{start=r})
   const job=startDaily({...f.config,query:()=>{start();return new Promise(r=>{release=r})}})
   await started; const stopped=job.stop(); release(summary); await stopped; assert.equal(f.sent.length,0)
+})
+
+test('missing confirmation, unbound and mismatched recipients pause before querying', async () => {
+  for (const [fingerprint, current] of [[undefined,owner],['',owner],[owner,null],[owner,other]]) {
+    const f=fixture(), job=startDaily({...f.config,fingerprint,currentFingerprint:()=>current})
+    await job.tick(); await job.tick(); await job.stop()
+    assert.equal(f.queried.length,0); assert.equal(f.sent.length,0); assert.equal(f.record(),null)
+    assert.equal(f.warnings.length,1); assert.match(f.warnings[0],/dailyFingerprint/)
+    assert.ok(!f.warnings[0].includes(owner))
+  }
+})
+
+test('rebind during query pauses across restart; confirmation rotates the pending UUID', async () => {
+  const f=fixture(); let binding=owner
+  const config={...f.config,currentFingerprint:()=>binding,send:async (...args)=>f.sent.push(args)}
+  const first=startDaily({...config,query:async()=>{binding=other;return summary}})
+  await first.tick(); await first.stop()
+  const pending=f.record(); assert.equal(pending.fingerprint,owner); assert.ok(pending.uuid)
+  const resumed=startDaily(config); await resumed.tick(); await resumed.stop()
+  assert.equal(f.sent.length,0); assert.deepEqual(f.record(),pending)
+  const confirmed=startDaily({...config,fingerprint:other}); await confirmed.tick(); await confirmed.stop()
+  assert.equal(f.sent.length,1); assert.notEqual(f.sent[0][1],pending.uuid)
+  assert.deepEqual(f.sent[0][2],{expectFingerprint:other})
+  assert.deepEqual(f.record(),{sent:'2026-01-01',fingerprint:other})
+  binding=owner
+  const sameDay=startDaily(config); await sameDay.tick(); await sameDay.stop(); assert.equal(f.sent.length,1)
+})
+
+test('legacy pending UUID is not reused with an explicitly confirmed recipient', async () => {
+  const f=fixture(); await (await f.config.open()).setGlobal({sent:null,pending:'2026-01-01',uuid:'legacy'})
+  const job=startDaily(f.config); await job.tick(); await job.stop()
+  assert.equal(f.sent.length,1); assert.notEqual(f.sent[0][1],'legacy')
+})
+
+test('mount uses fingerprint-guarded bot service and never falls back to a blind send', async () => {
+  const f=fixture(), sent=[]; let stop
+  const sub={effect:fn=>{stop=fn()},storage:{backend:{get:()=>({kv:{open:f.config.open}})}},
+    feishuBot:{status:()=>({fingerprint:owner}),sendOwnerText:async (...args)=>sent.push(args)}}
+  const ctx={inject:(services,fn)=>{assert.ok(services.includes('feishuBot'));fn(sub)}}
+  mountDaily(ctx,{dailyEnabled:true,dailyTime:'00:00',dailyTimeZone:'UTC',dailyFingerprint:owner},f.config.query)
+  await new Promise(resolve=>setImmediate(resolve)); await stop()
+  assert.equal(sent.length,1); assert.deepEqual(sent[0][2],{expectFingerprint:owner})
 })
