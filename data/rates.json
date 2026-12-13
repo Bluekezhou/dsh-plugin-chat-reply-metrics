@@ -318,6 +318,21 @@
       }
     ]
   },
+  "gpt-6.3-astra": {
+    "input": 8,
+    "output": 40,
+    "cacheRead": 0.4,
+    "cacheWrite": 10,
+    "tiers": [
+      {
+        "input": 16,
+        "output": 60,
+        "cacheRead": 0.8,
+        "cacheWrite": 20,
+        "inputTokensAbove": 272000
+      }
+    ]
+  },
   "hy4": {
     "input": 0.834,
     "output": 2.501,
@@ -344,6 +359,13 @@
     "output": 15,
     "cacheRead": 0.3,
     "cacheWrite": 0,
+    "tiers": []
+  },
+  "step-5": {
+    "input": 1,
+    "output": 2.7,
+    "cacheRead": 0.1,
+    "cacheWrite": 1,
     "tiers": []
   }
 }

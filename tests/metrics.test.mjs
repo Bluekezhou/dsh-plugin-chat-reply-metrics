@@ -7,6 +7,19 @@ test('dock selects the latest durable call even if it is unpriced',()=>{
 const prices=JSON.parse(fs.readFileSync(new URL('../data/rates.json',import.meta.url)));const node={providerMetadata:{provider:'localcodex',model:'gpt-6.2-astra'},usage:{inputTokens:100,cacheReadTokens:50,cacheWriteTokens:10,outputTokens:20,reasoningTokens:5},timing:{firstTokenTime:1000,completedTime:1500}};
 test('historical exact route, disjoint token buckets, stream-only timing',()=>{const m=measure(node,prices);assert.equal(m.cost,1720/1e6);assert.equal(m.speed,40)});
 test('tier threshold excludes output and includes cached prompt',()=>{const calc=n=>measure({...node,usage:{inputTokens:1,cacheReadTokens:n,outputTokens:1}},prices).cost;assert.equal(calc(271999),(8+271999*0.4+40)/1e6);assert.equal(calc(272000),(16+272000*0.8+60)/1e6)});
+test('GPT-6.3 Astra switches the entire request above 272k including cache writes',()=>{
+  const calc=cacheWriteTokens=>measure({requestConfig:{model:'gpt-6.3-astra'},
+    usage:{inputTokens:1000,cacheReadTokens:270000,cacheWriteTokens,outputTokens:100}},prices).cost;
+  assert.equal(calc(1000),(1000*8+270000*0.4+1000*10+100*40)/1e6);
+  assert.equal(calc(1001),(1000*16+270000*0.8+1001*20+100*60)/1e6);
+});
+test('Step 5 and Kimi K3.1 Pro price separate cache writes once on prefixed routes',()=>{
+  const calc=model=>measure({requestConfig:{model},usage:{inputTokens:1000,cacheReadTokens:500,cacheWriteTokens:200,outputTokens:100}},prices).cost;
+  for(const id of ['step-5','anthropic-step-5']) assert.equal(calc(id),1520/1e6);
+  for(const id of ['kimi-k3.1-pro','anthropic-kimi-k3.1-pro']) assert.equal(calc(id),3500/1e6);
+  assert.equal(calc('anthropic-kimi-k3.1-pro-highspeed'),6900/1e6);
+  assert.equal(calc('anthropic-step-5-custom'),null);
+});
 test('model price does not depend on provider',()=>{
   for(const provider of ['other',undefined])assert.equal(measure({...node,providerMetadata:{model:'gpt-6.2-astra',provider}},prices).cost,1720/1e6);
   assert.equal(measure({...node,providerMetadata:{provider:'other'},requestConfig:{model:'gpt-6.2-astra'}},prices).cost,1720/1e6);

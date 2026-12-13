@@ -28,6 +28,13 @@
 
 插件按请求轨迹记录的模型 ID 查[静态费率表](data/rates.json)：先精确匹配；带自定义 provider 前缀的 ID（如 `anthropic-kimi-k3`）按连字符边界取费率表中最长的后缀匹配，无需为每个 provider 前缀重复配置。同一模型跨服务商使用相同单价，分别计算普通输入、缓存读取、缓存写入和输出费用。费率单位为美元 / 百万 Token。这是估算，不是服务商账单；插件不会联网查询价格，也不会在运行时读取本机 Pi 配置。
 
+2026-12-13 核对的官方费率采用以下估算口径：
+
+- [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 按标准模式、30 分钟缓存写入估算。普通输入、缓存读和缓存写之和超过 272,000 Token 时，整次请求使用长上下文费率。
+- [Step 5](https://platform.stepfun.ai/docs/en/guides/pricing/details) 的未命中输入价已包含写入。插件的普通输入与缓存写入互不重叠，因此单列的写入 Token 按普通输入价计算一次。
+- [Kimi K3.1 Pro](https://www.kimi.ai/zh-hans/resources/kimi-k3-1-pro-pricing) 通过 `k3.1-pro` 后缀匹配，按 5 分钟缓存写入估算，Highspeed 使用独立费率。
+- [DeepSeek Flash](https://api-docs.deepseek.com/quick_start/pricing/) 使用高峰价，不自动应用空闲时段折扣。
+
 ## 开发与验证
 
 修改[界面组件](src/client.js)、[计费逻辑](src/metrics.js)或费率表后，运行：
